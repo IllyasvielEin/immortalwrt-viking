@@ -1,0 +1,373 @@
+From: RC01 Maintainers <rc01@localhost>
+Subject: [PATCH] wifi: ath12k: flush all REO queue descriptor lines before free
+
+QoS REO queue descriptors span 1536 bytes: the base queue line, the 1K
+bitmap line and up to ten MPDU link extension lines. Retirement issues a
+single FLUSH_CACHE on the base with FLUSH_QUEUE_1K_DESC, which adds only
+the 1K line. Dirty extension lines can be written back after the buffer
+is returned to the slab.
+
+Flush every trailing 128 byte line of the mapping, last to first, without
+status, and then the base with NEED_STATUS and FWD_ALL_MPDUS as before.
+Keep the progress in a new cursor of the retired queue copy, so a full
+command ring resumes where it stopped; qbuf.size remains the mapped length
+for dma_unmap_single(). Set FLUSH_QUEUE_1K_DESC only when the BA window
+recorded under dp_lock at deletion exceeds 256 (HW encoding above 255),
+which is the documented precondition of the flag. BA window updates
+report no status, so the delete update rewrites the recorded window; the
+flush is queued only after that update succeeded.
+
+Allocate the tracking entry of a callback command before the descriptor
+is written and publish it under reo_cmd_lock together with the ring
+submission, so a queued command can no longer lose its completion.
+
+A status is matched to its command by CMD_NUMBER, which is fixed per ring
+slot and repeats every 256 commands. The status of an untracked BA or PN
+update still pending in the status ring could thus complete a later
+callback command from the same slot, such as the final flush, and free
+the descriptor early. Request status only for commands with a callback.
+
+Do not unmap and free a descriptor whose final flush failed, or whose
+flush could not be queued for lack of memory. Leaking it is preferred to
+returning memory the REO may still write back. DRAIN keeps freeing it.
+
+In rx tid setup, allocate the primary link's retirement element before the
+queue buffer is assigned. The old failure path freed the shared
+reoq_bufs[] buffer but kept the pointer and the active bit.
+
+---
+--- a/drivers/net/wireless/ath/ath12k/dp_rx.h
++++ b/drivers/net/wireless/ath/ath12k/dp_rx.h
+@@ -40,6 +40,10 @@
+ struct ath12k_dp_rx_tid_rxq {
+ 	u8 tid;
+ 	bool active;
++	/* BA window of the queue when its deletion was requested */
++	u16 ba_win_sz;
++	/* Trailing descriptor bytes already flushed; qbuf.size is unchanged */
++	u32 flush_tail_done;
+ 	struct ath12k_reoq_buf qbuf;
+ };
+ 
+@@ -261,5 +265,6 @@
+ void ath12k_dp_init_rx_tid_rxq(struct ath12k_dp_rx_tid_rxq *rx_tid_rxq,
+ 			       struct ath12k_dp_rx_tid *rx_tid,
+ 			       bool active);
+-void ath12k_dp_mark_tid_as_inactive(struct ath12k_dp *dp, int peer_id, u8 tid);
++void ath12k_dp_mark_tid_as_inactive(struct ath12k_dp *dp, int peer_id, u8 tid,
++				    u32 ba_win_sz);
+ #endif /* ATH12K_DP_RX_H */
+--- a/drivers/net/wireless/ath/ath12k/dp_rx.c
++++ b/drivers/net/wireless/ath/ath12k/dp_rx.c
+@@ -383,6 +383,8 @@
+ {
+ 	rx_tid_rxq->tid = rx_tid->tid;
+ 	rx_tid_rxq->active = active;
++	rx_tid_rxq->ba_win_sz = rx_tid->ba_win_sz;
++	rx_tid_rxq->flush_tail_done = 0;
+ 	rx_tid_rxq->qbuf = rx_tid->qbuf;
+ }
+ EXPORT_SYMBOL(ath12k_dp_init_rx_tid_rxq);
+@@ -435,9 +437,14 @@
+ {
+ 	struct ath12k_dp_rx_tid_rxq *rx_tid = ctx;
+ 
+-	if (status != HAL_REO_CMD_SUCCESS)
+-		ath12k_warn(dp->ab, "failed to flush rx tid hw desc, tid %d status %d\n",
++	/* A failed flush may leave the descriptor in the REO cache, where a
++	 * later write-back would hit freed memory. Leak it instead.
++	 */
++	if (status != HAL_REO_CMD_SUCCESS && status != HAL_REO_CMD_DRAIN) {
++		ath12k_warn(dp->ab, "failed to flush rx tid hw desc, tid %d status %d, retaining it\n",
+ 			    rx_tid->tid, status);
++		return;
++	}
+ 
+ 	ath12k_dp_rx_tid_cleanup(dp->ab, &rx_tid->qbuf);
+ }
+@@ -497,8 +504,12 @@
+ 	spin_unlock_bh(&dp->dp_lock);
+ 
+ 	elem = kzalloc_obj(*elem, GFP_ATOMIC);
+-	if (!elem)
+-		goto free_desc;
++	if (!elem) {
++		/* The descriptor has not been flushed from the REO cache */
++		ath12k_warn(ab, "failed to queue rx tid %d hw desc flush, retaining it\n",
++			    rx_tid->tid);
++		return;
++	}
+ 
+ 	elem->ts = jiffies;
+ 	memcpy(&elem->data, rx_tid, sizeof(*rx_tid));
+@@ -546,7 +557,8 @@
+ 	return ath12k_dp_arch_rx_tid_delete_handler(dp, rx_tid);
+ }
+ 
+-void ath12k_dp_mark_tid_as_inactive(struct ath12k_dp *dp, int peer_id, u8 tid)
++void ath12k_dp_mark_tid_as_inactive(struct ath12k_dp *dp, int peer_id, u8 tid,
++				    u32 ba_win_sz)
+ {
+ 	struct dp_reo_update_rx_queue_elem *elem;
+ 	struct ath12k_dp_rx_tid_rxq *rx_tid;
+@@ -555,7 +567,8 @@
+ 	list_for_each_entry(elem, &dp->reo_cmd_update_rx_queue_list, list) {
+ 		if (elem->peer_id == peer_id) {
+ 			rx_tid = &elem->rx_tid;
+-			if (rx_tid->tid == tid) {
++			if (rx_tid->tid == tid && rx_tid->active) {
++				rx_tid->ba_win_sz = ba_win_sz;
+ 				rx_tid->active = false;
+ 				break;
+ 			}
+@@ -589,21 +602,13 @@
+ 	}
+ }
+ 
+-static int ath12k_dp_prepare_reo_update_elem(struct ath12k_dp *dp,
+-					     struct ath12k_dp_link_peer *peer,
+-					     struct ath12k_dp_rx_tid *rx_tid)
++static void ath12k_dp_prepare_reo_update_elem(struct ath12k_dp *dp,
++					      struct ath12k_dp_link_peer *peer,
++					      struct ath12k_dp_rx_tid *rx_tid,
++					      struct dp_reo_update_rx_queue_elem *elem)
+ {
+-	struct dp_reo_update_rx_queue_elem *elem;
+-
+ 	lockdep_assert_held(&dp->dp_lock);
+ 
+-	if (!peer->primary_link)
+-		return 0;
+-
+-	elem = kzalloc_obj(*elem, GFP_ATOMIC);
+-	if (!elem)
+-		return -ENOMEM;
+-
+ 	elem->peer_id = peer->peer_id;
+ 	elem->is_ml_peer = peer->mlo;
+ 	elem->ml_peer_id = peer->ml_id;
+@@ -614,8 +619,6 @@
+ 	spin_lock_bh(&dp->reo_rxq_flush_lock);
+ 	list_add_tail(&elem->list, &dp->reo_cmd_update_rx_queue_list);
+ 	spin_unlock_bh(&dp->reo_rxq_flush_lock);
+-
+-	return 0;
+ }
+ 
+ int ath12k_dp_rx_peer_tid_setup(struct ath12k *ar, const u8 *peer_mac, int vdev_id,
+@@ -624,6 +627,7 @@
+ {
+ 	struct ath12k_base *ab = ar->ab;
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
++	struct dp_reo_update_rx_queue_elem *elem = NULL;
+ 	struct ath12k_dp_link_peer *peer;
+ 	struct ath12k_dp_rx_tid *rx_tid;
+ 	dma_addr_t paddr_aligned;
+@@ -685,12 +689,29 @@
+ 		return 0;
+ 	}
+ 
++	/* Pre-allocate the update_rxq_list for the corresponding tid
++	 * This will be used during the tid delete. The reason we are not
++	 * allocating during tid delete is that, if any alloc fail in update_rxq_list
++	 * we may not be able to delete the tid vaddr/paddr and may lead to leak.
++	 * Allocate it before the queue buffer is assigned or shared, so that a
++	 * failure leaves no buffer, active bit or reoq_bufs entry behind.
++	 */
++	if (peer->primary_link) {
++		elem = kzalloc_obj(*elem, GFP_ATOMIC);
++		if (!elem) {
++			spin_unlock_bh(&dp->dp_lock);
++			ath12k_warn(ab, "failed to alloc update_rxq_list for rx tid %u\n", tid);
++			return -ENOMEM;
++		}
++	}
++
+ 	rx_tid->tid = tid;
+ 
+ 	rx_tid->ba_win_sz = ba_win_sz;
+ 
+ 	ret = ath12k_dp_arch_rx_assign_reoq(dp, peer->dp_peer, rx_tid, ssn, pn_type);
+ 	if (ret) {
++		kfree(elem);
+ 		spin_unlock_bh(&dp->dp_lock);
+ 		ath12k_warn(ab, "failed to assign reoq buf for rx tid %u\n", tid);
+ 		return ret;
+@@ -698,18 +719,8 @@
+ 
+ 	peer->rx_tid_active_bitmask |= (1 << tid);
+ 
+-	/* Pre-allocate the update_rxq_list for the corresponding tid
+-	 * This will be used during the tid delete. The reason we are not
+-	 * allocating during tid delete is that, if any alloc fail in update_rxq_list
+-	 * we may not be able to delete the tid vaddr/paddr and may lead to leak
+-	 */
+-	ret = ath12k_dp_prepare_reo_update_elem(dp, peer, rx_tid);
+-	if (ret) {
+-		ath12k_warn(ab, "failed to alloc update_rxq_list for rx tid %u\n", tid);
+-		ath12k_dp_rx_tid_cleanup(ab, &rx_tid->qbuf);
+-		spin_unlock_bh(&dp->dp_lock);
+-		return ret;
+-	}
++	if (elem)
++		ath12k_dp_prepare_reo_update_elem(dp, peer, rx_tid, elem);
+ 
+ 	paddr_aligned = rx_tid->qbuf.paddr_aligned;
+ 	if (ab->hw_params->reoq_lut_support) {
+--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_rx.c
+@@ -101,7 +101,8 @@
+ 	if (!(peer->rx_tid_active_bitmask & (1 << tid)))
+ 		return;
+ 
+-	ath12k_dp_mark_tid_as_inactive(dp, peer->peer_id, tid);
++	ath12k_dp_mark_tid_as_inactive(dp, peer->peer_id, tid,
++				       peer->dp_peer->rx_tid[tid].ba_win_sz);
+ 	ath12k_dp_rx_process_reo_cmd_update_rx_queue_list(dp);
+ }
+ 
+@@ -144,38 +145,53 @@
+ 					    enum hal_reo_cmd_status status))
+ {
+ 	struct ath12k_dp *dp = ath12k_ab_to_dp(ab);
+-	struct ath12k_dp_rx_reo_cmd *dp_cmd;
++	struct ath12k_dp_rx_reo_cmd *dp_cmd = NULL;
+ 	struct hal_srng *cmd_ring;
+ 	int cmd_num;
+ 
++	/* Can this be optimized so that we keep the pending command list only
++	 * for tid delete command to free up the resource on the command status
++	 * indication?
++	 *
++	 * Allocate the tracking entry before the command reaches the ring and
++	 * publish it under reo_cmd_lock, so that neither an allocation failure
++	 * nor an early status can lose the completion of a queued command.
++	 */
++	if (cb) {
++		dp_cmd = kzalloc_obj(*dp_cmd, GFP_ATOMIC);
++		if (!dp_cmd)
++			return -ENOMEM;
++
++		memcpy(&dp_cmd->data, rx_tid, sizeof(*rx_tid));
++		dp_cmd->handler = cb;
++		spin_lock_bh(&dp->reo_cmd_lock);
++	}
++
++	/* Status is matched by CMD_NUMBER, which is the reused ring slot
++	 * number. A status nobody tracks could complete a later callback
++	 * command issued from the same slot, so only owned commands ask
++	 * for one.
++	 */
++	if (!cb)
++		cmd->flag &= ~HAL_REO_CMD_FLG_NEED_STATUS;
++
+ 	cmd_ring = &ab->hal.srng_list[dp->reo_cmd_ring.ring_id];
+ 	cmd_num = ath12k_wifi7_hal_reo_cmd_send(ab, cmd_ring, type, cmd);
+ 
+ 	/* cmd_num should start from 1, during failure return the error code */
+-	if (cmd_num < 0)
+-		return cmd_num;
+-
+ 	/* reo cmd ring descriptors has cmd_num starting from 1 */
+-	if (cmd_num == 0)
+-		return -EINVAL;
+-
+-	if (!cb)
+-		return 0;
+-
+-	/* Can this be optimized so that we keep the pending command list only
+-	 * for tid delete command to free up the resource on the command status
+-	 * indication?
+-	 */
+-	dp_cmd = kzalloc_obj(*dp_cmd, GFP_ATOMIC);
++	if (cmd_num <= 0) {
++		if (dp_cmd) {
++			spin_unlock_bh(&dp->reo_cmd_lock);
++			kfree(dp_cmd);
++		}
++		return cmd_num ? cmd_num : -EINVAL;
++	}
+ 
+ 	if (!dp_cmd)
+-		return -ENOMEM;
++		return 0;
+ 
+-	memcpy(&dp_cmd->data, rx_tid, sizeof(*rx_tid));
+ 	dp_cmd->cmd_num = cmd_num;
+-	dp_cmd->handler = cb;
+-
+-	spin_lock_bh(&dp->reo_cmd_lock);
+ 	list_add_tail(&dp_cmd->list, &dp->reo_cmd_list);
+ 	spin_unlock_bh(&dp->reo_cmd_lock);
+ 
+@@ -224,9 +240,35 @@
+ int ath12k_wifi7_dp_reo_cache_flush(struct ath12k_base *ab,
+ 				    struct ath12k_dp_rx_tid_rxq *rx_tid)
+ {
++	const u32 line = sizeof(struct hal_rx_reo_queue);
++	u32 total = ALIGN(rx_tid->qbuf.size, line);
+ 	struct ath12k_hal_reo_cmd cmd = {};
++	dma_addr_t paddr;
+ 	int ret;
+ 
++	BUILD_BUG_ON(sizeof(struct hal_rx_reo_queue) != 128);
++	BUILD_BUG_ON(sizeof(struct hal_rx_reo_queue_1k) != 128);
++	BUILD_BUG_ON(sizeof(struct hal_rx_reo_queue_ext) != 128);
++
++	/* FLUSH_QUEUE_1K_DESC only adds the 1K bitmap line, never the MPDU
++	 * link extensions. Flush every trailing 128 byte line of the mapping
++	 * from the end, then the base. flush_tail_done resumes the sequence
++	 * after a full command ring.
++	 */
++	while (rx_tid->flush_tail_done + line < total) {
++		paddr = rx_tid->qbuf.paddr_aligned + total - line -
++			rx_tid->flush_tail_done;
++		cmd.addr_lo = lower_32_bits(paddr);
++		cmd.addr_hi = upper_32_bits(paddr);
++		ret = ath12k_wifi7_dp_reo_cmd_send(ab, rx_tid,
++						   HAL_REO_CMD_FLUSH_CACHE,
++						   &cmd, NULL);
++		if (ret)
++			return ret;
++
++		rx_tid->flush_tail_done += line;
++	}
++
+ 	cmd.addr_lo = lower_32_bits(rx_tid->qbuf.paddr_aligned);
+ 	cmd.addr_hi = upper_32_bits(rx_tid->qbuf.paddr_aligned);
+ 	/* HAL_REO_CMD_FLG_FLUSH_FWD_ALL_MPDUS - all pending MPDUs
+@@ -235,13 +277,11 @@
+ 	cmd.flag = HAL_REO_CMD_FLG_NEED_STATUS |
+ 		   HAL_REO_CMD_FLG_FLUSH_FWD_ALL_MPDUS;
+ 
+-	/* For all QoS TIDs (except NON_QOS), the driver allocates a maximum
+-	 * window size of 1024. In such cases, the driver can issue a single
+-	 * 1KB descriptor flush command instead of sending multiple 128-byte
+-	 * flush commands for each QoS TID, improving efficiency.
++	/* The 1K descriptor flag is only valid for a BA window above 255
++	 * (HW encoding, ba_win_sz above 256). The delete update wrote this
++	 * window and succeeded before the flush was queued.
+ 	 */
+-
+-	if (rx_tid->tid != HAL_DESC_REO_NON_QOS_TID)
++	if (rx_tid->tid != HAL_DESC_REO_NON_QOS_TID && rx_tid->ba_win_sz > 256)
+ 		cmd.flag |= HAL_REO_CMD_FLG_FLUSH_QUEUE_1K_DESC;
+ 
+ 	ret = ath12k_wifi7_dp_reo_cmd_send(ab, rx_tid,
+@@ -311,6 +351,16 @@
+ 	cmd.upd0 |= HAL_REO_CMD_UPD0_VLD;
+ 	/* Observed flush cache failure, to avoid that set vld bit during delete */
+ 	cmd.upd1 |= HAL_REO_CMD_UPD1_VLD;
++	/* Rewrite the window recorded at deletion. Earlier BA updates report
++	 * no status, so the success of this command is what confirms the
++	 * window that the final flush bases FLUSH_QUEUE_1K_DESC on. QoS TIDs
++	 * only: the update encoder raises any NON_QOS window to a 256 B
++	 * layout, while its queue only maps 128 B and never uses the 1K flag.
++	 */
++	if (rx_tid->tid != HAL_DESC_REO_NON_QOS_TID) {
++		cmd.upd0 |= HAL_REO_CMD_UPD0_BA_WINDOW_SIZE;
++		cmd.ba_window_size = rx_tid->ba_win_sz;
++	}
+ 
+ 	return ath12k_wifi7_dp_reo_cmd_send(ab, rx_tid,
+ 					    HAL_REO_CMD_UPDATE_RX_QUEUE, &cmd,
