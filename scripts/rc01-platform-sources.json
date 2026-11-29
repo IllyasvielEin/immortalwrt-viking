@@ -4,14 +4,14 @@
     "mode": "upstream-merges-with-local-overrides",
     "upstream_url": "https://github.com/VIKINGYFY/immortalwrt",
     "upstream_ref": "owrt",
-    "imported_head": "7f2441f0781413f28bb435b858d72bd1120b5940",
+    "imported_head": "176346950af0cfd801f2ec9bcd83c11f8bb81275",
     "acceptance": "integration-candidate; physical acceptance not performed"
   },
   "review": {
-    "local_base": "cb6731853b79ea1e272118c8aa565b5d401eb438",
-    "inventory": "config/rc01/upstream-audit/20261125.json",
-    "inventory_sha256": "30346241c698941f7692d97d047166e8588349493f2a0ed5adef4bc0c1adb8e1",
-    "completed_unique_commits": 310
+    "local_base": "ae1d82eb48e109913787cb7dcecaa3b047f4a422",
+    "inventory": "config/rc01/upstream-audit/20261129.json",
+    "inventory_sha256": "8f8b2a607bcc5e2f20dd5a0950359bbec772feb407c8d57b6c4481000bb28bd1",
+    "completed_unique_commits": 20
   },
   "legacy_selection": {
     "path": "config/rc01/upstream-audit/selected-20261114.json",
@@ -112,9 +112,11 @@
         "package/kernel/mac80211/patches/ath12k/924-04-ath12k-recover-all-members-with-one-group-owner.patch",
         "package/kernel/mac80211/patches/ath12k/925-ath12k-run-owner-teardown-barriers-outside-resource-locks.patch",
         "package/kernel/mac80211/patches/ath12k/926-ath12k-close-mgmt-completions-and-limit-regd-dedup.patch",
-        "package/kernel/mac80211/patches/ath12k/927-ath12k-serialize-recovery-success-with-late-errors.patch"
+        "package/kernel/mac80211/patches/ath12k/927-ath12k-serialize-recovery-success-with-late-errors.patch",
+        "package/kernel/mac80211/patches/ath12k/928-ath12k-flush-all-reo-queue-descriptors-before-free.patch",
+        "package/kernel/mac80211/patches/ath12k/929-ath12k-dump-srng-from-drained-group-owner.patch"
       ],
-      "reason": "每设备MLO借用、唯一组恢复owner、QMI事件所有权和锁外退出屏障；单ab监管门控与sender排空、固定来源和同步等价发布、吸收DOUBT；923替代历史922异步语义；管理帧完成排空、恢复监管发布、IRQ-safe组恢复成功提交与迟到错误接收互斥",
+      "reason": "每设备MLO借用、唯一组恢复owner、QMI事件所有权和锁外退出屏障；单ab监管门控与sender排空、固定来源和同步等价发布、吸收DOUBT；923替代历史922异步语义；管理帧完成排空、恢复监管发布、IRQ-safe组恢复成功提交与迟到错误接收互斥；928 在释放 REO 队列描述符前逐块刷新并校验完成状态；929 在唯一恢复 owner 排空后、首次 stop 前采集 SRNG，HAL 拆卸清除各 ring 的 initialized 标记",
       "exit_condition": "上游具备等价失败态、寿命和监管发布契约并通过对应回归后逐项退出"
     },
     {
@@ -138,9 +140,9 @@
   },
   "wireless": {
     "version": "7.2",
-    "release": 61,
+    "release": 64,
     "sha256": "6ec76a4cb0988b5382b2fc5053610a56ada90b8ef6a5a4f2807cd433badb9454",
-    "release_scope": "Viking 7f2441f078 merged with explicit RC01 local overrides"
+    "release_scope": "Viking 176346950a merged with explicit RC01 local overrides"
   },
   "ath12k_firmware": {
     "url": "https://github.com/VIKINGYFY/ath12k-firmware-ddwrt.git",

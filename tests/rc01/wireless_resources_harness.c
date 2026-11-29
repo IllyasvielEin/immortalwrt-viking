@@ -12,11 +12,12 @@ struct ath12k_base;
 struct ath12k_ext_irq_grp { struct ath12k_base *ab; int irq_lock;
  bool irq_enabled, irq_stopped, napi_enabled; unsigned num_irq, irqs[3]; struct napi_struct napi; };
 #define ATH12K_EXT_IRQ_GRP_NUM_MAX 2
+#define HAL_SRNG_RING_ID_MAX 9
 struct hal_srng { bool initialized; };
 struct ath12k_ce_ring { bool initialized; unsigned hal_ring_id, nentries, write_index, sw_index; };
 struct ath12k_ce_pipe { struct ath12k_ce_ring *src_ring,*dest_ring,*status_ring; unsigned rx_buf_needed; };
 struct params { int ce_count; };
-struct ath12k_hal { struct hal_srng srng_list[9]; int *srng_config; void *dev;
+struct ath12k_hal { struct hal_srng srng_list[HAL_SRNG_RING_ID_MAX]; int *srng_config; void *dev;
  struct { int (*create_srng_config)(struct ath12k_hal *); } *ops; };
 struct ath12k_base { struct ath12k_ext_irq_grp ext_irq_grp[2]; int irq_num[6];
  struct { struct ath12k_ce_pipe ce_pipe[3]; } ce;
@@ -70,10 +71,14 @@ int main(void) {
   ath12k_hal_srng_deinit(&ab);
  }
  hal_fail=0;assert(!ath12k_hal_srng_init(&ab));
+ for(int i=0;i<HAL_SRNG_RING_ID_MAX;i++) ab.hal.srng_list[i].initialized=true;
  ath12k_hal_srng_deinit(&ab);ath12k_hal_srng_deinit(&ab);
  assert(!config_alloc && !rdp_alloc && !wrp_alloc && !keys);
+ for(int i=0;i<HAL_SRNG_RING_ID_MAX;i++) assert(!ab.hal.srng_list[i].initialized);
  assert(!ath12k_hal_srng_init(&ab));ab.dp_live=true;
+ ab.hal.srng_list[HAL_SRNG_RING_ID_MAX-1].initialized=true;
  ath12k_hal_srng_deinit(&ab);ath12k_hal_srng_deinit(&ab);
  assert(!config_alloc && rdp_alloc==1 && wrp_alloc==1 && !keys);
+ assert(!ab.hal.srng_list[HAL_SRNG_RING_ID_MAX-1].initialized);
  assert(ath12k_hal_srng_init(&ab)==-EBUSY);
 }

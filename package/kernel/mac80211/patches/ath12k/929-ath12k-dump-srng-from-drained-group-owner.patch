@@ -1,0 +1,42 @@
+From: ViKing <viking.yfy@qq.com>
+Date: Fri, 27 Nov 2026 13:28:00 +0800
+Subject: [PATCH] wifi: ath12k: dump SRNG stats before recovery teardown
+
+QMI FW_READY events are processed on a workqueue separate from
+restart_work. A repeated event can read the old ring pointers while
+restart_work frees and replaces their coherent DMA storage.
+
+Dump the old rings from the sole recovery owner after draining group
+work and before stopping any member. Invalidate initialized rings when
+the HAL is dismantled so a later recovery skips rings that were not
+set up again.
+
+Link: https://github.com/VIKINGYFY/immortalwrt/issues/236
+
+Signed-off-by: ViKing <viking.yfy@qq.com>
+
+--- a/drivers/net/wireless/ath/ath12k/core.c
++++ b/drivers/net/wireless/ath/ath12k/core.c
+@@ -1966,6 +1966,7 @@
+ 	for (i = 0; i < ag->num_devices; i++) {
+ 		ab = ag->ab[i];
+ 		if (ab && ab->powered) {
++			ath12k_hal_dump_srng_stats(ab);
+ 			ath12k_coredump_collect(ab);
+ 			flush_work(&ab->dump_work);
+ 		}
+--- a/drivers/net/wireless/ath/ath12k/hal.c
++++ b/drivers/net/wireless/ath/ath12k/hal.c
+@@ -770,9 +770,12 @@
+ void ath12k_hal_srng_deinit(struct ath12k_base *ab)
+ {
+ 	struct ath12k_hal *hal = &ab->hal;
++	int ring_id;
+ 
+ 	if (!hal->srng_config)
+ 		return;
++	for (ring_id = 0; ring_id < HAL_SRNG_RING_ID_MAX; ring_id++)
++		hal->srng_list[ring_id].initialized = 0;
+ 	ath12k_hal_unregister_srng_lock_keys(hal);
+ 	/* DS refusal retains DMA, not lockdep keys embedded in a dying ab. */
+ 	if (ab->dp_live) {

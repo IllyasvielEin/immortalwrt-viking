@@ -158,8 +158,10 @@ static bool ath12k_dp_cmn_device_deinit(struct ath12k_base *ab) {
  if(ds_debt && ab->id==1) {set_bit(ATH12K_GROUP_FLAG_DS_QUARANTINED,&group.flags);return false;} return true;
 }
 static void ath12k_core_to_group_ref_put(struct ath12k_base *ab) { if(ab->hw_group_ref) {ab->hw_group_ref=false;ab->ag->num_started--;} }
+static int srng_dumps[3];
 static void ath12k_core_stop(struct ath12k_base *ab) {
  assert_closed(); if(!ab->core_live) return; ab->core_live=false;
+ for(int i=0;i<3;i++) assert(srng_dumps[i]==1);
  assert(!ab->hw_group_ref);ab->dp_live=!ath12k_dp_cmn_device_deinit(ab);atomic_fetch_add(&stopcores,1);
 }
 static void ath12k_hif_power_down(struct ath12k_base *ab,bool suspend) { (void)ab;(void)suspend;atomic_fetch_add(&powerdowns,1); }
@@ -209,6 +211,12 @@ static int ath12k_hif_power_up(struct ath12k_base *ab) {
  if(fail_power && n==fail_power) return -EIO;
  if(n==3 && !suppress_ready) {assert(!pthread_create(&fw_thread,NULL,send_ready,NULL));have_fw=1;}
  return 0;
+}
+static void ath12k_hal_dump_srng_stats(struct ath12k_base *ab) {
+ assert_closed();
+ assert(ab->powered && ab->hal_live && atomic_load(&reg_drains)>=3);
+ assert(srng_dumps[ab->id]==0);
+ srng_dumps[ab->id]++;
 }
 static void ath12k_coredump_collect(struct ath12k_base *ab) { (void)ab;assert_closed(); }
 static void ath12k_core_pre_reconfigure_recovery(struct ath12k_base *ab) { (void)ab; }
@@ -281,6 +289,7 @@ int main(int argc,char **argv) {
   mutex_lock(&group.mutex);ath12k_core_group_close(&group);mutex_unlock(&group.mutex);
  }
  assert(!pthread_join(owner,NULL));if(have_fw) assert(!pthread_join(fw_thread,NULL));
+ for(int i=0;i<3;i++) assert(srng_dumps[i]==1);
  if(!strcmp(scenario,"normal") || pause_drain || commit_window || idle_window) {
   assert(group.recovery_state==ATH12K_GROUP_RECOVERY_IDLE);
   assert(atomic_load(&business_done)==2 && !atomic_read(&group.reconfig_pending));
