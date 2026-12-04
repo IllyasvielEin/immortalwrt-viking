@@ -114,14 +114,14 @@ Actions 的 `go_bootstrap=external` 校验官方 Go 1.24.13 bootstrap 后从固�
 `luci-i18n-daeuniverse-zh-cn`），没有构建开关；首启默认停用，与 Nikki 二选一。RC01 上的运行时行为尚未验证，必须在新镜像上实测。
 
 - 来源：官方 feed `https://github.com/daeuniverse/openwrt-packages.git`，在 `feeds.conf` 固定为
-  `e104a4930c5fc4f625f3355257626495685424f5`。honk 源码是 `daeuniverse/honk` 标签 `v0.1.0-beta.6`
-  （提交 `64848881b7304e250e7a25422f4f1d86a5975eca`）的 codeload tarball，SHA-256
-  `cfddedeafa349d0bdfaebd792d6f15c9f31de46a051e5a0692749a74f69d8e6d`，解包目录 `honk-0.1.0-beta.6/`。
+  `2feceaca37f9f54754a95a574a86220f508854ac`。honk 源码是 `daeuniverse/honk` 标签 `v0.1.0-beta.7`
+  （提交 `f7415d0ac505e330cf22bda562719d396e6b9a26`）的 codeload tarball，SHA-256
+  `0b262b2021b8de2f2bf69359e1184c6d8f279a55f3d076cc9acfd94d05f194e9`，解包目录 `honk-0.1.0-beta.7/`。
 - 补丁：`config/rc01/patches/honk/100-rc01-honk-source.patch` 只修改该 feed 的 `honk/Makefile`：
   用标准 `PKG_SOURCE_URL`/`PKG_HASH` 下载源码，取代依赖 `./src` 检出的自定义 `Build/Prepare`；
   版本、标签与哈希写死，去掉 `HONK_VERSION`/`HONK_GIT_TAG` 外部覆盖；去掉对 `vmlinux-btf` 的依赖，
-  BTF 来自内核自带的 `/sys/kernel/btf/vmlinux`（`honk.init` 同时接受该路径）；`PKG_RELEASE` 2→3，
-  使 apk 版本不同于官方 feed 的 `0.1.0_beta6-r2`。该补丁与其他补丁一样，在
+  BTF 来自内核自带的 `/sys/kernel/btf/vmlinux`（`honk.init` 同时接受该路径）；`PKG_RELEASE` 1→2，
+  本地 APK 版本为 `honk-0.1.0_beta7-r2`，官方 feed 为 `honk-0.1.0_beta7-r1`。该补丁与其他补丁一样，在
   `prepare-rc01.sh` 中检查并应用，上游 feed 变化会立即暴露。feed 中的 `dae`、`luci-app-dae`、
   `vmlinux-btf`、`vmlinux-btf-builtin` 不会被安装，配置校验也拒绝它们。
 - 构建：`prepare-rc01.sh` 无条件安装 honk 相关包（原 `RC01_WITH_HONK` 开关已移除，设置它会报错），
@@ -136,7 +136,7 @@ Actions 的 `go_bootstrap=external` 校验官方 Go 1.24.13 bootstrap 后从固�
   使用 `sysupgrade` 保留设置时，新镜像的首启脚本会再次执行，honk 同样回到停用，需手动重新启用。
   启用 honk 前先停用 Nikki，反之亦然；Nikki 预检会把运行或启用中的 honk 报告为冲突。
 - CI 的 Rust 依赖：honk 的 `build.sh` 用 cargo 构建 `honk-core --features ebpf,native-ui`，需要 Rust 稳定版
-  `1.99.1`（含 `aarch64-unknown-linux-musl` 目标）、eBPF 用 `nightly-2026-10-20`（`rust-src`、`llvm-tools`）
+  `1.100.0`（含 `aarch64-unknown-linux-musl` 目标）、eBPF 用 `nightly-2026-10-20`（`rust-src`、`llvm-tools`）
   和经 SHA-256 校验的 `bpf-linker 0.11.0`，以及 `cmake`、`libclang-dev`、`clang`、`llvm`、`pkg-config`、`zstd`。
   这些版本集中在工作流顶层 `env`（`RC01_HONK_*`），安装步骤在下载源码之后、编译之前，并对照下载的 honk 源码中的
   `rust-toolchain.toml` 与 `.github/ci/pins.env`，不一致即失败。Cargo 注册表按 honk 标签缓存。

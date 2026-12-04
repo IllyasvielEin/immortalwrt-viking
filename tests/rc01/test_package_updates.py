@@ -35,7 +35,7 @@ class PinnedFeeds(unittest.TestCase):
         for line in lines:
             self.assertRegex(line, r"^src-git [a-z0-9_-]+ https://\S+\.git\^[0-9a-f]{40}$")
         self.assertEqual(set(FEEDS), {"packages", "luci", "routing", "nikki", "daeuniverse"})
-        self.assertEqual(FEEDS["daeuniverse"], "e104a4930c5fc4f625f3355257626495685424f5")
+        self.assertEqual(FEEDS["daeuniverse"], "2feceaca37f9f54754a95a574a86220f508854ac")
         self.assertEqual(len(lines), len(FEEDS))
         self.assertNotIn("daede", (ROOT / "config/rc01/feeds.conf").read_text())
 
@@ -103,7 +103,7 @@ class PrepareAppliesControlledPatches(unittest.TestCase):
         nikki = next(item for item in MANIFEST if item["feed"] == "nikki")
         self.assertIn("SOURCE_DATE_EPOCH", self.recipe("nikki", nikki["path"]))
         # Applied patches stay uncommitted so the feed remains at its pinned HEAD.
-        self.assertEqual(variable(self.recipe("daeuniverse", "honk/Makefile"), "PKG_RELEASE"), "3")
+        self.assertEqual(variable(self.recipe("daeuniverse", "honk/Makefile"), "PKG_RELEASE"), "2")
         for feed in ("packages", "nikki", "daeuniverse"):
             self.assertEqual(fixture.git(self.project / "feeds" / feed, "rev-parse", "HEAD"), FEEDS_FIXTURE(self.project)[feed])
 

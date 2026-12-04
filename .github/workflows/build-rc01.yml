@@ -34,9 +34,9 @@ env:
   # patch config/rc01/patches/honk/100-rc01-honk-source.patch pin the same tag;
   # the toolchain step below checks the Rust and bpf-linker pins against the
   # downloaded honk source, and tests/rc01/test_honk.py checks the tag.
-  RC01_HONK_TAG: v0.1.0-beta.6
-  RC01_HONK_COMMIT: 64848881b7304e250e7a25422f4f1d86a5975eca
-  RC01_HONK_RUST_STABLE: 1.99.1
+  RC01_HONK_TAG: v0.1.0-beta.7
+  RC01_HONK_COMMIT: f7415d0ac505e330cf22bda562719d396e6b9a26
+  RC01_HONK_RUST_STABLE: 1.100.0
   RC01_HONK_RUST_NIGHTLY: nightly-2026-10-20
   RC01_HONK_BPF_LINKER_VERSION: 0.11.0
   RC01_HONK_BPF_LINKER_SHA256: 10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450
@@ -228,9 +228,13 @@ jobs:
           export PATH="$cargo_home/bin:$PATH"
           echo "$cargo_home/bin" >> "$GITHUB_PATH"
           # The toolchain pins come from the honk source that make download fetched;
-          # a different pin there means these workflow constants are stale.
-          archive="$(find dl -maxdepth 1 -name 'honk-*.tar.gz' -print)"
-          [ "$(printf '%s\n' "$archive" | grep -c .)" -eq 1 ] || { echo 'Expected one downloaded honk source archive' >&2; exit 1; }
+          # a different pin there means these workflow constants are stale. The
+          # archive is the recipe's PKG_SOURCE: a restored dl/ may still hold older
+          # honk tarballs.
+          source="$(make --no-print-directory -s -C feeds/daeuniverse/honk TOPDIR="$PWD" val.PKG_SOURCE)"
+          case "$source" in honk-*.tar.gz) ;; *) echo "Unexpected honk PKG_SOURCE '$source'" >&2; exit 1 ;; esac
+          archive="dl/$source"
+          [ -f "$archive" ] || { echo "Expected downloaded honk source archive $archive" >&2; exit 1; }
           top="honk-${RC01_HONK_TAG#v}"
           pin() { tar -xzOf "$archive" "$top/$1" | sed -n "s/^$2 *= *\"\(.*\)\"\$/\1/p;s/^$2=\(.*\)\$/\1/p"; }
           same() { [ "$1" = "$2" ] || { echo "honk $3 is '$1' in the source but '$2' in the workflow" >&2; exit 1; }; }

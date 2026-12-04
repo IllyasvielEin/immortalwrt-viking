@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from unittest import mock
 
@@ -21,10 +22,10 @@ BASE_CONFIG = ROOT / "defconfig/qualcommbe-rc01.config"
 PATCH = ROOT / "config/rc01/patches/honk/100-rc01-honk-source.patch"
 UPSTREAM = ROOT / "tests/rc01/fixtures/daeuniverse/honk"
 WORKFLOW = (ROOT / ".github/workflows/build-rc01.yml").read_text()
-FEED_PIN = "e104a4930c5fc4f625f3355257626495685424f5"
-HONK_TAG = "v0.1.0-beta.6"
-HONK_COMMIT = "64848881b7304e250e7a25422f4f1d86a5975eca"
-HONK_SHA256 = "cfddedeafa349d0bdfaebd792d6f15c9f31de46a051e5a0692749a74f69d8e6d"
+FEED_PIN = "2feceaca37f9f54754a95a574a86220f508854ac"
+HONK_TAG = "v0.1.0-beta.7"
+HONK_COMMIT = "f7415d0ac505e330cf22bda562719d396e6b9a26"
+HONK_SHA256 = "0b262b2021b8de2f2bf69359e1184c6d8f279a55f3d076cc9acfd94d05f194e9"
 
 EXPECTED_HONK_CONFIG = """\
 CONFIG_KERNEL_DEBUG_INFO_BTF=y
@@ -47,7 +48,7 @@ CONFIG_PACKAGE_luci-i18n-daeuniverse-zh-cn=y
 
 # Top-level env of .github/workflows/build-rc01.yml that a test process may inherit, plus the removed switch.
 CI_ENVIRONMENT = {"RC01_GO_BOOTSTRAP_MODE": "external", "RC01_WITH_HONK": "true", "RC01_HONK_TAG": HONK_TAG,
-                  "RC01_HONK_COMMIT": HONK_COMMIT, "RC01_HONK_RUST_STABLE": "1.99.1"}
+                  "RC01_HONK_COMMIT": HONK_COMMIT, "RC01_HONK_RUST_STABLE": "1.100.0"}
 
 
 def settings(path):
@@ -147,8 +148,8 @@ class HonkPatchContract(unittest.TestCase):
 
     def test_upstream_fixture_is_the_pinned_file(self):
         self.assertEqual(hashlib.sha256(self.upstream.encode()).hexdigest(),
-                         "43605dd59d437727577edde4706416d2ac44ec3e537ad822b946cccdb754857f")
-        self.assertEqual(variable(self.upstream, "PKG_RELEASE"), "2")
+                         "1340a880f6583ded955a64aba2dcff81cadd60558d2a5872fdde093980589ece")
+        self.assertEqual(variable(self.upstream, "PKG_RELEASE"), "1")
         self.assertIn("+vmlinux-btf", self.upstream)
 
     def test_patch_applies_to_the_pinned_recipe_once_and_reverses(self):
@@ -173,8 +174,8 @@ class HonkPatchContract(unittest.TestCase):
 
     def test_source_is_the_hashed_upstream_tag_tarball(self):
         patched = self.patched()
-        self.assertEqual(variable(patched, "PKG_VERSION"), "0.1.0_beta6")
-        self.assertEqual(variable(patched, "PKG_RELEASE"), "3")
+        self.assertEqual(variable(patched, "PKG_VERSION"), "0.1.0_beta7")
+        self.assertEqual(variable(patched, "PKG_RELEASE"), "2")
         self.assertEqual(variable(patched, "HONK_GIT_TAG"), HONK_TAG)
         self.assertEqual(variable(patched, "PKG_SOURCE"), "$(PKG_NAME)-$(PKG_VERSION).tar.gz")
         self.assertEqual(variable(patched, "PKG_SOURCE_URL"),
@@ -204,15 +205,15 @@ class HonkPatchContract(unittest.TestCase):
         result = subprocess.run(["make", "-s", "-f", str(self.feed / "honk/Makefile"), "-f", str(self.work / "print.mk"),
                                  f"TOPDIR={top}", "print"], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        # codeload unpacks honk-0.1.0-beta.6/ (verified on the real tarball); OpenWrt unpacks next to PKG_BUILD_DIR.
+        # codeload unpacks honk-0.1.0-beta.7/ (verified on the real tarball); OpenWrt unpacks next to PKG_BUILD_DIR.
         self.assertEqual(result.stdout.splitlines(), [
-            "/build/honk-0.1.0-beta.6", "honk-0.1.0_beta6.tar.gz",
-            "https://codeload.github.com/daeuniverse/honk/tar.gz/v0.1.0-beta.6?", HONK_SHA256])
+            "/build/honk-0.1.0-beta.7", "honk-0.1.0_beta7.tar.gz",
+            "https://codeload.github.com/daeuniverse/honk/tar.gz/v0.1.0-beta.7?", HONK_SHA256])
         self.assertIn("PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(patsubst v%,%,$(HONK_GIT_TAG))", patched)
 
     def test_provenance_header_agrees_with_the_recipe_and_the_workflow(self):
         header = self.patch.split("--- a/honk/Makefile", 1)[0]
-        for text in (FEED_PIN, HONK_TAG, HONK_COMMIT, HONK_SHA256, "honk-0.1.0-beta.6/",
+        for text in (FEED_PIN, HONK_TAG, HONK_COMMIT, HONK_SHA256, "honk-0.1.0-beta.7/",
                      "https://codeload.github.com/daeuniverse/honk/tar.gz/" + HONK_TAG):
             self.assertIn(text, header)
         self.assertEqual(variable(self.patched(), "HONK_GIT_TAG"), re.search(r"^  RC01_HONK_TAG: (\S+)$", WORKFLOW, re.M)[1])
@@ -523,7 +524,7 @@ class HonkPrepare(unittest.TestCase):
 
     def test_patch_drift_in_the_daeuniverse_feed_fails(self):
         makefile = self.project / "feeds/daeuniverse/honk/Makefile"
-        drifted = makefile.read_text().replace("PKG_RELEASE:=2", "PKG_RELEASE:=9")
+        drifted = makefile.read_text().replace("PKG_RELEASE:=1", "PKG_RELEASE:=9")
         self.assertNotEqual(drifted, makefile.read_text())
         makefile.write_text(drifted)
         result, events = self.prepare()
@@ -601,12 +602,12 @@ class HonkWorkflowContract(unittest.TestCase):
 
     def test_toolchain_pins_are_in_one_place(self):
         env = WORKFLOW.split("\njobs:", 1)[0]
-        for line in ("RC01_HONK_RUST_STABLE: 1.99.1", "RC01_HONK_RUST_NIGHTLY: nightly-2026-10-20",
+        for line in ("RC01_HONK_RUST_STABLE: 1.100.0", "RC01_HONK_RUST_NIGHTLY: nightly-2026-10-20",
                      "RC01_HONK_BPF_LINKER_VERSION: 0.11.0",
                      "RC01_HONK_BPF_LINKER_SHA256: 10f62ba9ab7e544d538370552660efcb4f1a19153d5752bbf0f6b51f3bada450"):
             self.assertEqual(env.count(line), 1, line)
         step = self.step("Install honk Rust toolchains and bpf-linker")
-        for literal in ("1.99.1", "nightly-2026-10-20", "0.11.0", "10f62ba9"):
+        for literal in ("1.100.0", "nightly-2026-10-20", "0.11.0", "10f62ba9"):
             self.assertNotIn(literal, step)
 
     def test_toolchain_step_installs_and_verifies_rust_and_bpf_linker(self):
@@ -622,6 +623,54 @@ class HonkWorkflowContract(unittest.TestCase):
         self.assertLess(step.index("sha256sum -c -"), step.index("zstd -dc"))
         # The pinned release binary reports 0.0.0; the sha256 pins the version.
         self.assertNotIn("--version | grep", step)
+
+    @unittest.skipUnless(shutil.which("make"), "make is required to expand the recipe")
+    def test_toolchain_step_reads_the_pins_from_the_recipe_archive_beside_older_ones(self):
+        # A dl/ cache restored by OS prefix may still hold the beta.6 tarball next to the current one.
+        script = textwrap.dedent(self.step("Install honk Rust toolchains and bpf-linker").split("run: |\n", 1)[1])
+        script = script.split("rustup toolchain install", 1)[0] + 'echo "selected=$archive"\n'
+        env = dict(re.findall(r"^  (RC01_HONK_\w+): (\S+)$", WORKFLOW.split("\njobs:", 1)[0], re.M))
+        with tempfile.TemporaryDirectory(prefix="rc01-honk-archive-") as name:
+            work = Path(name)
+            for entry in ("rules.mk", "include", "scripts"):
+                (work / entry).symlink_to(ROOT / entry)
+            (work / "feeds/daeuniverse/honk").mkdir(parents=True)
+            (work / "feeds/daeuniverse/honk/Makefile").write_text((UPSTREAM / "Makefile").read_text())
+            subprocess.run(["git", "init", "--quiet", str(work / "feeds/daeuniverse")], check=True)
+            subprocess.run(["git", "-C", str(work / "feeds/daeuniverse"), "apply", str(PATCH)], check=True)
+            (work / "bin").mkdir()
+            (work / "bin/rustup").write_text("#!/bin/sh\nexit 0\n")
+            (work / "bin/rustup").chmod(0o755)
+            source = work / "src" / f"honk-{HONK_TAG[1:]}"
+            pins = {"rust-toolchain.toml": f'[toolchain]\nchannel = "{env["RC01_HONK_RUST_STABLE"]}"\n',
+                    "crates/honk-ebpf/rust-toolchain.toml": f'[toolchain]\nchannel = "{env["RC01_HONK_RUST_NIGHTLY"]}"\n',
+                    ".github/ci/pins.env": f'BPF_LINKER_VERSION={env["RC01_HONK_BPF_LINKER_VERSION"]}\n'
+                                           f'BPF_LINKER_SHA256={env["RC01_HONK_BPF_LINKER_SHA256"]}\n'}
+            for path, text in pins.items():
+                (source / path).parent.mkdir(parents=True, exist_ok=True)
+                (source / path).write_text(text)
+            (work / "dl").mkdir()
+            (work / "dl/honk-0.1.0_beta6.tar.gz").write_bytes(b"")
+            current = work / "dl/honk-0.1.0_beta7.tar.gz"
+            subprocess.run(["tar", "-czf", str(current), "-C", str(work / "src"), source.name], check=True)
+
+            def run(**extra):
+                environment = {**clean_environ(), **env, "PATH": f"{work / 'bin'}:{os.environ['PATH']}",
+                               "CARGO_HOME": str(work / "cargo"), "GITHUB_PATH": str(work / "github-path"), **extra}
+                return subprocess.run(["bash", "-c", script], cwd=work, env=environment, capture_output=True, text=True)
+
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines()[-1], "selected=dl/honk-0.1.0_beta7.tar.gz")
+            # The pins are still checked against the selected source.
+            result = run(RC01_HONK_RUST_STABLE="1.99.1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("honk stable Rust is '1.100.0' in the source but '1.99.1' in the workflow", result.stderr)
+            # Only an older archive is not enough.
+            current.unlink()
+            result = run()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Expected downloaded honk source archive dl/honk-0.1.0_beta7.tar.gz", result.stderr)
 
     def test_toolchain_step_runs_after_the_honk_source_download_and_before_the_build(self):
         names = re.findall(r"^      - name: (.*)$", WORKFLOW, re.M)
