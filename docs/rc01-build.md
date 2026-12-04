@@ -202,6 +202,7 @@ RC01 在设备树显式指定 NAND ECC8/512，启动日志同时报告所用 ECC
 Aquantia PHY 在读取 ID 前复位，GPIO61 拉低 100 ms，释放后等待 250 ms。
 RC01 使用 PCIe 无线，显式排除 ipq95xx 默认选中的 `ath11k-firmware-ipq9574-ddwrt`。
 firewall4 通过 rtnetlink watcher 在无线设备重建后按需刷新 flowtable 成员。
+`kmod-tcp-bbr` 通过 TCP 内部 pacing 为本机终结的 TCP 连接启用默认 BBR，`kmod-sched`（sch_fq）保持排除，转发流量沿用原有行为。
 代理先用单客户端验证 DNS、IPv4/IPv6、回程及实际接管，再对照 PPE/无线加速；
 Nikki 是默认受支持的透明代理；honk 为实验性、首启停用，且与 Nikki 二选一。其他代理（dae、daed、honk）
 与 Nikki 同时运行或启用会被预检判为冲突（已安装但停止并禁用的 honk 不算冲突）。后续安装内核模块使用同一构建的包与来源。

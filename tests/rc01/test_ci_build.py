@@ -211,6 +211,19 @@ class ConfigValidation(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"Unwanted package selected: {package}", result.stderr)
 
+    def test_tcp_bbr_is_required(self):
+        without_bbr = self.config().replace("CONFIG_PACKAGE_kmod-tcp-bbr=y\n", "")
+        result = self.validate(without_bbr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Required symbol is not enabled: CONFIG_PACKAGE_kmod-tcp-bbr", result.stderr)
+
+    def test_kmod_sched_is_rejected(self):
+        for value in ("y", "m"):
+            with self.subTest(value=value):
+                result = self.validate(self.config(f"CONFIG_PACKAGE_kmod-sched={value}\n"))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Unwanted package selected: kmod-sched", result.stderr)
+
     def test_full_debug_info_is_part_of_the_base_configuration(self):
         base = (ROOT / "defconfig/qualcommbe-rc01.config").read_text().splitlines()
         self.assertIn("CONFIG_KERNEL_DEBUG_INFO=y", base)

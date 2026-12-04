@@ -36,6 +36,7 @@ for symbol in \
 	CONFIG_PACKAGE_conntrack CONFIG_PACKAGE_iw-full CONFIG_PACKAGE_hostapd-utils \
 	CONFIG_PACKAGE_iperf3 CONFIG_PACKAGE_pciutils CONFIG_PACKAGE_usbutils \
 	CONFIG_PACKAGE_cpufreq CONFIG_PACKAGE_luci-app-cpufreq \
+	CONFIG_PACKAGE_kmod-tcp-bbr \
 	CONFIG_PACKAGE_kmod-usb-storage CONFIG_PACKAGE_kmod-usb-storage-uas \
 	CONFIG_PACKAGE_kmod-fs-ext4 CONFIG_PACKAGE_block-mount CONFIG_PACKAGE_e2fsprogs \
 	CONFIG_KERNEL_DEBUG_INFO_BTF CONFIG_KERNEL_CGROUPS CONFIG_KERNEL_CGROUP_BPF \
@@ -66,7 +67,7 @@ for package in \
 	irqbalance luci-app-qca-ppe-qos luci-i18n-qca-ppe-qos-zh-cn qca-ppe-qos qosify sqm-scripts \
 	luci-app-xiaomi-control luci-i18n-xiaomi-control-zh-cn \
 	ath11k-firmware-ipq9574-ddwrt \
-	tcpdump-mini ethtool iw tc-tiny tc-bpf \
+	tcpdump-mini ethtool iw tc-tiny tc-bpf kmod-sched \
 	samba4-server ksmbd-server luci-app-samba4 \
 	miniupnpd miniupnpd-nftables luci-app-upnp
 do
