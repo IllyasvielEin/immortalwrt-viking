@@ -4,14 +4,14 @@
     "mode": "upstream-merges-with-local-overrides",
     "upstream_url": "https://github.com/VIKINGYFY/immortalwrt",
     "upstream_ref": "owrt",
-    "imported_head": "176346950af0cfd801f2ec9bcd83c11f8bb81275",
+    "imported_head": "b947ebeb6e501bc6fce2a0e05407bc836b573bcf",
     "acceptance": "integration-candidate; physical acceptance not performed"
   },
   "review": {
-    "local_base": "ae1d82eb48e109913787cb7dcecaa3b047f4a422",
-    "inventory": "config/rc01/upstream-audit/20261129.json",
-    "inventory_sha256": "8f8b2a607bcc5e2f20dd5a0950359bbec772feb407c8d57b6c4481000bb28bd1",
-    "completed_unique_commits": 20
+    "local_base": "411b046855b95972b42e9b112fd99881fdee4c22",
+    "inventory": "config/rc01/upstream-audit/20261205.json",
+    "inventory_sha256": "ca37cfa1b67514ad0eeeb25f49c3d4913cf1900c7f5bf984e4ae3f1f077819f9",
+    "completed_unique_commits": 32
   },
   "legacy_selection": {
     "path": "config/rc01/upstream-audit/selected-20261114.json",
@@ -34,7 +34,7 @@
         "target/linux/qualcommbe/dts/ipq9570-be10000.dts",
         "target/linux/qualcommbe/image/ipq95xx.mk"
       ],
-      "reason": "保留MAC/校准/TrustZone/CMA320和原无线资源策略，避免公共mode1自动生效",
+      "reason": "保留MAC/校准/TrustZone/CMA320和原无线资源策略，避免公共mode1自动生效；保留显式 ECC8/512，接受 Aquantia 读取 ID 前复位及 250 ms 稳定等待",
       "exit_condition": "独立硬件比较证明新默认安全且获选择后变更"
     },
     {
@@ -79,7 +79,7 @@
       "paths": [
         "target/linux/qualcommbe/patches-6.18/0412-mtd-spinand-rc01-probe-diagnostics.patch"
       ],
-      "reason": "保留NAND实际ID长度和几何诊断",
+      "reason": "保留NAND实际ID长度和几何诊断；0412 适配 413 并报告来源；DT 显式 ECC8 优先",
       "exit_condition": "有等价诊断与恢复证据时重新评估"
     },
     {
@@ -140,9 +140,9 @@
   },
   "wireless": {
     "version": "7.2",
-    "release": 64,
+    "release": 70,
     "sha256": "6ec76a4cb0988b5382b2fc5053610a56ada90b8ef6a5a4f2807cd433badb9454",
-    "release_scope": "Viking 176346950a merged with explicit RC01 local overrides"
+    "release_scope": "Viking b947ebeb6e merged with explicit RC01 local overrides"
   },
   "ath12k_firmware": {
     "url": "https://github.com/VIKINGYFY/ath12k-firmware-ddwrt.git",
@@ -177,6 +177,6 @@
   },
   "local_repair": {
     "manifest": "config/rc01/upstream-audit/local-repair-20261116.json",
-    "sha256": "fe18461f3198a8ec4714d0f8625cf279c2837649f24dc2630f6fecbdf2e3c1e5"
+    "sha256": "26857e8976a928551e25d577e25f9f69e709bda774fcb3517a1ec4735622e8f0"
   }
 }

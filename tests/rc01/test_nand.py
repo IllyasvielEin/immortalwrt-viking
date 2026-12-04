@@ -172,11 +172,12 @@ const char *probe_diagnostic(void) { return diagnostic; }
 
     def test_prepared_guard_rejects_global_cap_wrong_log_and_old_table(self):
         variants = [
-            ("core.c", "memcmp(id + 1, info->devid.id, info->devid.len)",
+            ("drivers/mtd/nand/spi/core.c", "memcmp(id + 1, info->devid.id, info->devid.len)",
              "memcmp(id + 1, info->devid.id, min(3, info->devid.len))"),
-            ("core.c", "(unsigned int)info->devid.len,\n\t\t\t (unsigned long long)nanddev_size",
+            ("drivers/mtd/nand/spi/core.c", "(unsigned int)info->devid.len,\n\t\t\t (unsigned long long)nanddev_size",
              "(unsigned int)3,\n\t\t\t (unsigned long long)nanddev_size"),
-            ("esmt.c", "0x51, 0x7f,\n\t\t\t\t0x7f)", "0x51, 0x7f,\n\t\t\t\t0x7f, 0x7f)"),
+            ("drivers/mtd/nand/spi/esmt.c", "0x51, 0x7f,\n\t\t\t\t0x7f)", "0x51, 0x7f,\n\t\t\t\t0x7f, 0x7f)"),
+            ("drivers/spi/spi-qpic-snand.c", "unsigned int strength = user->strength;", "unsigned int strength = 0;"),
         ]
         for filename, before, after in variants:
             with self.subTest(regression=after), tempfile.TemporaryDirectory(prefix="rc01-nand-broken-") as temporary:
@@ -186,7 +187,7 @@ const char *probe_diagnostic(void) { return diagnostic; }
                     destination = tree / relative
                     destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(self.kernel / relative, destination)
-                path = tree / "drivers/mtd/nand/spi" / filename
+                path = tree / filename
                 text = path.read_text()
                 self.assertIn(before, text, "negative fixture must change the real prepared source")
                 path.write_text(text.replace(before, after, 1))

@@ -325,8 +325,10 @@ def verify_platform_dtb(blob: bytes) -> dict:
     reset = tree.cells(phy, "reset-gpios")
     require(len(reset) == 3 and reset[1:] == (61, 1), "Aquantia requires GPIO61 active-low reset")
     require(compatible(resolve_phandle(tree, reset[0]), "qcom,ipq9574-tlmm"), "PHY reset is not on TLMM")
-    for name in ("reset-assert-us", "reset-deassert-us"):
-        require(tree.cells(phy, name) == (100000,), "Aquantia reset delay must be 100 ms")
+    require(tree.cells(phy, "reset-assert-us") == (100000,) and
+            tree.cells(phy, "reset-deassert-us") == (250000,),
+            "Aquantia reset must assert 100 ms and settle 250 ms")
+    require("reset-before-id-read" in tree.nodes[phy], "Aquantia must be reset before its ID is read")
     require(tree.strings(phy, "nvmem-cell-names") == ["firmware"], "Aquantia firmware reference missing")
     firmware = tree.cells(phy, "nvmem-cells")
     require(len(firmware) == 1, "invalid PHY firmware reference")

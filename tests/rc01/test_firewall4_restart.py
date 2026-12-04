@@ -1,4 +1,4 @@
-"""firewall4 restart continuity (005 + 006 + 007 + local result reporting).
+"""firewall4 restart continuity and 008 flowtable reload behavior.
 
 Rendering uses real ucode with fw4's own mocklib (see test_firewall4_bridge).
 The real /sbin/fw4 script runs under BusyBox ash with LOCK/STATE/MAIN
@@ -32,6 +32,7 @@ start)
 	echo "rendered }" ;;
 includes)
 	[ -z "$FAIL_INCLUDES" ] || { echo "Include '/etc/x.sh' failed with exit code 1" >&2; exit 1; } ;;
+check-offload) exit ${CHECK_OFFLOAD:-3} ;;
 esac''',
     "nft": r'''echo "nft $*" >> "$FIX/trace"
 for f; do :; done
@@ -54,17 +55,19 @@ exec "$BUSYBOX" rm "$@"''',
 
 class PackagePatches(unittest.TestCase):
     def test_upstream_patches_are_unchanged_and_release_bumped(self):
-        # Git blob SHAs of 005/006/007 at VIKINGYFY 7f2441f0.
+        # Git blob SHAs of 005–008 at Viking b947ebeb6e.
         for name, blob in (("005-restart-owned-tables-atomically.patch",
                             "969c4be92858794f40a2606662dad78edfefa364"),
                            ("006-keep-established-state-matching-live-on-restart.patch",
                             "97a6ea031a3d312df9c2e8830a01bfb24fa718fc"),
                            ("007-keep-active-rules-on-render-failure.patch",
-                            "f94b9c02505ef41b7e92420daf60ea3f91606302")):
+                            "f94b9c02505ef41b7e92420daf60ea3f91606302"),
+                           ("008-reconcile-wireless-flowtable-devices.patch",
+                            "0b0fc5a5a40f2ccb0562b8c90a79e19fe55c1a44")):
             data = (bridge.PACKAGE / "patches" / name).read_bytes()
             self.assertEqual(hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(), blob, name)
         makefile = (bridge.PACKAGE / "Makefile").read_text()
-        for line in ("PKG_RELEASE:=5", "PKG_SOURCE_DATE:=2026-11-08",
+        for line in ("PKG_RELEASE:=7", "PKG_SOURCE_DATE:=2026-11-08",
                      "PKG_SOURCE_VERSION:=3722eadc088c3ab81389596ca9796112b436583a",
                      "PKG_MIRROR_HASH:=a95c6cfe419c7d4e22bda5608aa6e46c67dadc9c7096879702d614cc498759d0"):
             self.assertIn(line + "\n", makefile)
@@ -174,10 +177,10 @@ class RestartScript(unittest.TestCase):
         self.assertEqual(probe.stdout.split(), [str(self.fix / "bin" / n)
                                                 for n in ("mktemp", "cp", "rm", "flock")])
 
-    def fw4(self, *args, state=None, **fail):
+    def fw4(self, *args, state=None, check_offload="3", **fail):
         if state is not None:
             (self.fix / "state").write_text(state + "\n")
-        env = {**self.env, **{k: "1" for k in fail}}
+        env = {**self.env, "CHECK_OFFLOAD": check_offload, **{k: "1" for k in fail}}
         result = subprocess.run([BUSYBOX, "sh", str(self.fix / "fw4"), *args], env=env,
                                 capture_output=True, text=True, timeout=30)
         trace = (self.fix / "trace").read_text().splitlines() if (self.fix / "trace").exists() else []
@@ -193,6 +196,29 @@ class RestartScript(unittest.TestCase):
 
     def calls(self, *names):
         return ["flock -x 1000"] + [getattr(self, n).format(fix=self.fix) for n in names]
+
+    def test_reload_offload_ignores_missing_state(self):
+        result, trace, current = self.fw4("reload-offload")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(trace, self.calls())
+        self.assertIsNone(current)
+        self.assertNoTemporaries()
+
+    def test_reload_offload_skips_render_when_devices_are_present(self):
+        result, trace, current = self.fw4("reload-offload", state="old")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(trace, self.calls() + ["utpl check-offload restart="])
+        self.assertEqual(current, "old")
+        self.assertNoTemporaries()
+
+    def test_reload_offload_applies_rules_when_devices_are_missing(self):
+        result, trace, current = self.fw4("reload-offload", state="old", check_offload="0")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(trace, self.calls() + ["utpl check-offload restart=", "utpl start restart=",
+                         f"nft -f {self.fix}/tmp/fw4-start.XXXXXX.1", "utpl includes restart="])
+        self.assertEqual((self.fix / "applied").read_text(), "table inet fw4 { partial\nrendered }\n")
+        self.assertEqual(current, "new")
+        self.assertNoTemporaries()
 
     def test_success_renders_once_and_applies_one_batch(self):
         for state in ("old", None):

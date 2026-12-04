@@ -8,6 +8,8 @@ are logged. These diagnostics do not change controller transactions.
 The ESMT table now describes the three device bytes returned by QPIC;
 report the actual per-entry comparison length, without a global ID cap.
 
+Rebased onto 413: the ECC line also reports the selection source.
+
 SPDX-License-Identifier: GPL-2.0-only
 
 --- a/drivers/mtd/nand/spi/core.c
@@ -28,20 +30,19 @@ SPDX-License-Identifier: GPL-2.0-only
  
 --- a/drivers/spi/spi-qpic-snand.c
 +++ b/drivers/spi/spi-qpic-snand.c
-@@ -388,8 +388,10 @@
- 	snandc->regs->erased_cw_detect_cfg_clr = cpu_to_le32(CLR_ERASED_PAGE_DET);
- 	snandc->regs->erased_cw_detect_cfg_set = cpu_to_le32(SET_ERASED_PAGE_DET);
- 
--	dev_dbg(snandc->dev, "ECC strength: %u bits per %u bytes\n",
--		ecc_cfg->strength, ecc_cfg->step_size);
-+	dev_info(snandc->dev,
-+		 "rc01-nand: ECC strength=%u step=%u page=%u oob=%u\n",
-+		 ecc_cfg->strength, ecc_cfg->step_size,
-+		 mtd->writesize, mtd->oobsize);
- 
+@@ -476,8 +476,9 @@
  	snandc->qspi->ecc = ecc_cfg;
+ 	mtd_set_ooblayout(mtd, &qcom_spi_ooblayout);
  
-@@ -1436,6 +1438,10 @@
+-	dev_info(snandc->dev, "using %u-bit ECC per %u bytes (%s)\n",
+-		 strength, NANDC_STEP_SIZE, source);
++	dev_info(snandc->dev,
++		 "rc01-nand: ECC strength=%u step=%u page=%u oob=%u source=%s\n",
++		 strength, NANDC_STEP_SIZE, mtd->writesize, mtd->oobsize, source);
+ 
+ 	return 0;
+ 
+@@ -1527,6 +1528,10 @@
  	if (copy) {
  		qcom_nandc_dev_to_mem(snandc, true);
  		memcpy(op->data.buf.in, snandc->reg_read_buf, snandc->buf_count);

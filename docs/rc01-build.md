@@ -198,6 +198,10 @@ HTTPS 证书在设备本地生成，不预置账号、密码、订阅或私钥�
 
 RC01 使用 EMC2301 风扇控制器及 `emc2305` 驱动，按设备寻找 hwmon，不固定序号。
 温控保留非零转速下限和故障满速保护；先验收起转、转速与温度响应，再进行负载测试。
+RC01 在设备树显式指定 NAND ECC8/512，启动日志同时报告所用 ECC 及其选择来源。
+Aquantia PHY 在读取 ID 前复位，GPIO61 拉低 100 ms，释放后等待 250 ms。
+RC01 使用 PCIe 无线，显式排除 ipq95xx 默认选中的 `ath11k-firmware-ipq9574-ddwrt`。
+firewall4 通过 rtnetlink watcher 在无线设备重建后按需刷新 flowtable 成员。
 代理先用单客户端验证 DNS、IPv4/IPv6、回程及实际接管，再对照 PPE/无线加速；
 Nikki 是默认受支持的透明代理；honk 为实验性、首启停用，且与 Nikki 二选一。其他代理（dae、daed、honk）
 与 Nikki 同时运行或启用会被预检判为冲突（已安装但停止并禁用的 honk 不算冲突）。后续安装内核模块使用同一构建的包与来源。

@@ -149,6 +149,7 @@ class PreparedPlatform(unittest.TestCase):
         one = lambda suffix: next(n for n in tree.nodes if n.endswith(suffix))
         variants = [("/chosen", "bootargs-append", "s", [" root=/dev/ubiblock0_1 cma=64M"]),
                     (one("/ethernet-phy@0"), "reset-assert-us", "i", ["1"]),
+                    (one("/ethernet-phy@0"), "reset-deassert-us", "i", ["100000"]),
                     ("/reserved-memory/tzapp@49b00000", "reg", "x", ["0", "49b00000", "0", "500000"]),
                     (one("/pcie@18000000"), "perst-gpios", "x", ["0", "20", "1"])]
         for index, (node, prop, kind, values) in enumerate(variants):
@@ -158,6 +159,13 @@ class PreparedPlatform(unittest.TestCase):
                 subprocess.run(["fdtput", "-t", kind, str(path), node, prop, *values], check=True, capture_output=True)
                 with self.assertRaises(images.VerificationError):
                     images.verify_platform_dtb(path.read_bytes())
+
+        path = Path(self.temp.name) / "missing-phy-reset-before-id.dtb"
+        path.write_bytes(self.blob)
+        subprocess.run(["fdtput", "-d", str(path), one("/ethernet-phy@0"), "reset-before-id-read"],
+                       check=True, capture_output=True)
+        with self.assertRaisesRegex(images.VerificationError, "Aquantia must be reset before its ID is read"):
+            images.verify_platform_dtb(path.read_bytes())
 
     def test_slab_and_remoteproc_ownership_are_checked_in_compiled_dtb(self):
         tree = images.Fdt(self.blob)

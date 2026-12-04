@@ -140,14 +140,14 @@ before unassign; synchronize CE work and retry timers before ring cleanup.
  
  		irq_grp->napi_ndev = alloc_netdev_dummy(0);
  		if (!irq_grp->napi_ndev)
-@@ -752,6 +782,7 @@
+@@ -793,6 +823,7 @@
  				ath12k_warn(ab, "failed request_irq for %d\n", irq);
  				return ret;
  			}
 +			irq_grp->num_requested++;
- 		}
- 	}
- 
+ 			ret = ath12k_ahb_set_irq_affinity(ab, irq, irq_idx);
+ 			if (ret)
+ 				return ret;
 @@ -774,6 +805,7 @@
  
  		INIT_WORK(&ce_pipe->intr_wq, ath12k_ahb_ce_workqueue);
@@ -215,7 +215,7 @@ before unassign; synchronize CE work and retry timers before ring cleanup.
  
  	return 0;
  }
-@@ -1048,6 +1091,50 @@
+@@ -1048,6 +1091,52 @@
  	qcom_unregister_ssr_notifier(ab_ahb->root_pd_notifier,
  				     &ab_ahb->root_pd_nb);
  	ab_ahb->root_pd_notifier = NULL;
@@ -251,6 +251,8 @@ before unassign; synchronize CE work and retry timers before ring cleanup.
 +		grp = &ab->ext_irq_grp[i];
 +		while (grp->num_requested) {
 +			j = --grp->num_requested;
++			/* __free_irq() warns about a hint still installed */
++			irq_update_affinity_hint(ab->irq_num[grp->irqs[j]], NULL);
 +			devm_free_irq(ab->dev, ab->irq_num[grp->irqs[j]], grp);
 +		}
 +		if (!grp->napi_ndev)

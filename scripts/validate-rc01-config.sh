@@ -65,6 +65,7 @@ for package in \
 	vmlinux-btf vmlinux-btf-builtin \
 	irqbalance luci-app-qca-ppe-qos luci-i18n-qca-ppe-qos-zh-cn qca-ppe-qos qosify sqm-scripts \
 	luci-app-xiaomi-control luci-i18n-xiaomi-control-zh-cn \
+	ath11k-firmware-ipq9574-ddwrt \
 	tcpdump-mini ethtool iw tc-tiny tc-bpf \
 	samba4-server ksmbd-server luci-app-samba4 \
 	miniupnpd miniupnpd-nftables luci-app-upnp

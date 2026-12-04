@@ -55,6 +55,9 @@ def verify_nand(kernel: Path) -> dict:
     qpic = (kernel / "drivers/spi/spi-qpic-snand.c").read_text()
     for marker in ("rc01-nand: matched model=", "rc01-nand: QPIC READID", "rc01-nand: ECC strength="):
         require(marker in core + qpic, f"0412 probe diagnostic missing: {marker}")
+    ecc = function(qpic, "qcom_spi_ecc_init_ctx_pipelined")
+    require("unsigned int strength = user->strength;" in ecc and "if (!strength) {" in ecc,
+            "Explicit Device Tree NAND ECC strength must take precedence")
     return {"nand": "F50D2G41KA, 256MiB, ECC8/512, three device ID bytes"}
 
 

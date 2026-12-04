@@ -30,7 +30,7 @@
     },
     {
       "path": "package/kernel/mac80211/patches/ath12k/924-03-ath12k-close-and-drain-group-before-host-teardown.patch",
-      "sha256": "61bc1bd37bffcbcb147673fa9bea8ac2c36b1f147492dc10500eb3674587044e"
+      "sha256": "e30d23211e945bad22071a6026a5fb26ca44b8d20ca41cac1e4120a824be88cc"
     },
     {
       "path": "package/kernel/mac80211/patches/ath12k/924-04-ath12k-recover-all-members-with-one-group-owner.patch",

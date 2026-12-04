@@ -197,11 +197,13 @@ class ConfigValidation(unittest.TestCase):
                     self.assertIn(f"Unwanted package selected: {package}", result.stderr)
 
     def test_target_default_qos_and_duplicate_xiaomi_control_are_rejected(self):
-        # qualcommbe DEFAULT_PACKAGES now selects PPE QoS; RC01 must keep it out.
+        # RC01 excludes these packages even when the target selects them by default.
         target = (ROOT / "target/linux/qualcommbe/Makefile").read_text()
+        target += (ROOT / "target/linux/qualcommbe/ipq95xx/target.mk").read_text()
         base = (ROOT / "defconfig/qualcommbe-rc01.config").read_text().splitlines()
         for package in ("qca-ppe-qos", "luci-app-qca-ppe-qos", "luci-i18n-qca-ppe-qos-zh-cn",
-                        "sqm-scripts", "luci-app-xiaomi-control", "luci-i18n-xiaomi-control-zh-cn"):
+                        "sqm-scripts", "luci-app-xiaomi-control", "luci-i18n-xiaomi-control-zh-cn",
+                        "ath11k-firmware-ipq9574-ddwrt"):
             with self.subTest(package=package):
                 if package in target:
                     self.assertIn(f"# CONFIG_PACKAGE_{package} is not set", base)
